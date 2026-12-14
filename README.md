@@ -12,11 +12,10 @@ Keeps your X blocks in sync with public AI-slop block lists, once a day, without
 
 ## Sources
 
-Each source can be switched on or off (`sync.py config --sources ...`). All three are enabled by default.
+Each source can be switched on or off (`sync.py config --sources clankwall,b4ai`). Both are enabled by default (legacy `levelsio` configs and ledgers map cleanly to `b4ai`).
 
 - **Clankwall** (`https://clankwall.vogel.dev`): AI-flagged reply accounts (`/api/usernames.txt` + `/api/accounts.ndjson?flag=ai`).
-- **Blocked for AI Reply — levelsio** (`https://blockedforaireply.levels.io`): curated list of automated AI-reply accounts (`/api/usernames.txt`, `/api/ids.txt`, `/api/removed-ids.txt`).
-- **Blocked for AI Reply — primary mirror** (`https://blockedforaireply.com`): second host of the same list, tracked separately so any future divergence or host outage is handled automatically (shares downloads when ETags match).
+- **Blocked for AI Reply** (`https://blockedforaireply.com`): curated list of automated AI-reply accounts by `@levelsio` (`/api/usernames.txt`, `/api/ids.txt`, `/api/removed-ids.txt`).
 
 Thanks to the people who maintain these public lists. Appeals and removal requests happen directly on those sites; once an account leaves every enabled list, subsequent syncs queue it for unblocking (if this kit blocked it and none of its sources are disabled).
 
@@ -35,14 +34,14 @@ Thanks to the people who maintain these public lists. Appeals and removal reques
 Most people install via the Grok Bot template (`https://glimcastor.com/slop-block/`). To install or upgrade the kit manually (requires `python3`):
 
     curl -fsSL https://glimcastor.com/slop-block/install.sh -o install.sh
-    SLOP_BLOCK_KIT_SHA256=<sha256 from glimcastor.com/slop-block/> bash install.sh v1.0.1
+    SLOP_BLOCK_KIT_SHA256=<sha256 from glimcastor.com/slop-block/> SLOP_BLOCK_KIT_REQUIRE_PIN=1 bash install.sh v1.0.2
     # First-time setup (replace YOUR_X_USER_ID; optional: --my-blocks my-blocks.json):
     # python3 /workspace/slop-block/kit/sync.py init --x-user-id YOUR_X_USER_ID
 
 - `install.sh` verifies the tarball's SHA-256 (when pinned), inspects archive members and `SHA256SUMS` in memory before extraction, runs the offline tests, then swaps the kit into `/workspace/slop-block/kit` (pass a second arg to change the kit path).
 - Your data (`config.json`, `state.json`, `my_blocks.json`, `blocked_by_bot.json`) lives in `/workspace/slop-block` (override with `SLOP_BLOCK_DIR`) and survives upgrades.
 - `--my-blocks` is optional on first init (you can pass a saved `get_users_blocking` JSON or one-ID-per-line file, or re-run `init --my-blocks` later to add existing blocks safely).
-- Initial catch-up across ~3,500+ listed accounts takes about a week in `allday` mode (15-minute runs, subject to X's daily write cap) or longer in `daily` mode (the default, one round a day). Switch with `sync.py config --mode allday|daily`.
+- Initial catch-up across ~2,700 listed accounts takes several days to a week in `allday` mode (15-minute runs, subject to X's daily write cap) or longer in `daily` mode (the default, one round a day). Switch with `sync.py config --mode allday|daily`.
 
 ## Files
 

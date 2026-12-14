@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install or upgrade slop-block-kit at a pinned release. No git or GitHub login needed.
 # usage: bash install.sh [tag] [dest]
-#   tag   default: v1.0.1
+#   tag   default: v1.0.2
 #   dest  default: /workspace/slop-block/kit   (your data in /workspace/slop-block is never touched)
 #   SLOP_BLOCK_KIT_BASE=<url>        release folder holding <tag>/slop-block-kit-<tag>.tar.gz (default: the URL below)
 #   SLOP_BLOCK_KIT_TARBALL=<file>    install from a local tarball instead (offline)
@@ -14,7 +14,7 @@
 set -euo pipefail
 DEFAULT_BASE='https://glimcastor.com/slop-block'
 BASE="${SLOP_BLOCK_KIT_BASE:-$DEFAULT_BASE}"
-TAG="${1:-v1.0.1}"
+TAG="${1:-v1.0.2}"
 DEST="${2:-/workspace/slop-block/kit}"
 TMP="$(mktemp -d)"; NEW=""; LOCK=""; SWAPPED=0; PREV=""
 cleanup() {

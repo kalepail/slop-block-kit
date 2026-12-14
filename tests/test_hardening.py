@@ -234,12 +234,12 @@ check("plan refuses when config x_user_id mismatches bound ledger", code_mm == 2
 d_snap = TMP_ROOT / "snap-atomic"
 d_snap.mkdir()
 use(d_snap)
-run("init", "--x-user-id", "42", "--timezone", "America/New_York", "--sources", "levelsio")
-(d_snap / "levelsio_usernames.txt").write_text("old\n")
-sync.dump("levelsio_id_cache.json", cache([("old", "7")]))
-sync.dump("site_ids.json", {"levelsio": {"fetched_at": "2026-12-09T08:00:00-05:00", "by_username": {"old": "7"}, "count": 1}})
-sync.dump("blocked_by_bot.json", {"x_user_id": "42", "ids": ["7"], "by_id": {"7": {"username": "old", "sources": ["levelsio"]}}})
-sync.dump("sources.json", {"levelsio": {"sha256": "abc", "count": 1}})
+run("init", "--x-user-id", "42", "--timezone", "America/New_York", "--sources", "b4ai")
+(d_snap / "b4ai_usernames.txt").write_text("old\n")
+sync.dump("b4ai_id_cache.json", cache([("old", "7")]))
+sync.dump("site_ids.json", {"b4ai": {"fetched_at": "2026-12-09T08:00:00-05:00", "by_username": {"old": "7"}, "count": 1}})
+sync.dump("blocked_by_bot.json", {"x_user_id": "42", "ids": ["7"], "by_id": {"7": {"username": "old", "sources": ["b4ai"]}}})
+sync.dump("sources.json", {"b4ai": {"sha256": "abc", "count": 1}})
 
 # (a) failed usernames fetch never calls ids.txt
 calls = []
@@ -266,7 +266,7 @@ with stub_offline_fetch(fake_changed_503):
     p1 = json.loads(run("plan", "--run-id", "20261211"))
     p2 = json.loads(run("plan", "--run-id", "20261212"))
 check("changed usernames + 503 ids.txt (run 1): staged names not persisted, zero unblocks",
-      (d_snap / "levelsio_usernames.txt").read_text().strip() == "old" and p1["unblock"] == [] and p1["resolve"] == [], p1)
+      (d_snap / "b4ai_usernames.txt").read_text().strip() == "old" and p1["unblock"] == [] and p1["resolve"] == [], p1)
 check("changed usernames + 503 ids.txt (run 2): still zero unblocks and zero bogus resolves",
       p2["unblock"] == [] and p2["resolve"] == [], p2)
 res_empty = d_snap / "res_empty.json"
@@ -279,26 +279,33 @@ check("stale snapshot commit does not set first_sync_announced",
 d_prov = TMP_ROOT / "prov-disable"
 d_prov.mkdir()
 use(d_prov)
-run("init", "--x-user-id", "42", "--timezone", "America/New_York", "--sources", "levelsio,b4ai")
-for k in ("levelsio", "b4ai"):
-    (d_prov / f"{k}_usernames.txt").write_text("shared_acct\nother_acct\n")
-    sync.dump(f"{k}_id_cache.json", cache([("shared_acct", "500"), ("other_acct", "501")]))
+run("init", "--x-user-id", "42", "--timezone", "America/New_York", "--sources", "clankwall")
+(d_prov / "clankwall_usernames.txt").write_text("shared_acct\nother_acct\n")
+sync.dump("clankwall_id_cache.json", cache([("shared_acct", "500"), ("other_acct", "501")]))
 sync.dump("blocked_by_bot.json", {"x_user_id": "42", "ids": ["501"], "by_id": {"501": {"username": "other_acct"}}})
 with stub_offline_fetch():
-    p_prov = json.loads(run("plan", "--run-id", "20261210"))
-check("plan preserves legacy unknown provenance when not all 3 sources enabled",
+    p_prov0 = json.loads(run("plan", "--run-id", "20261209"))
+check("plan preserves legacy unknown provenance when not all sources enabled",
       not json.loads((d_prov / "blocked_by_bot.json").read_text())["by_id"]["501"].get("sources"))
+# Now advance past the 15-min window, plan with both clankwall and b4ai enabled, then disable b4ai BEFORE committing
+CLOCK[0] = CLOCK[0] + timedelta(hours=1)
+run("config", "--sources", "clankwall,b4ai")
+for k in ("clankwall", "b4ai"):
+    (d_prov / f"{k}_usernames.txt").write_text("shared_acct\nother_acct\n")
+    sync.dump(f"{k}_id_cache.json", cache([("shared_acct", "500"), ("other_acct", "501")]))
+with stub_offline_fetch():
+    p_prov = json.loads(run("plan", "--run-id", "20261210"))
 # Disable b4ai BEFORE committing the single-source write result for 500
-run("config", "--sources", "levelsio")
+run("config", "--sources", "clankwall")
 res_prov = d_prov / "res_prov.json"
-res_prov.write_text(json.dumps({"writes": [{"action": "block", "id": "500", "username": "shared_acct", "source": "levelsio", "status": "ok"}]}))
+res_prov.write_text(json.dumps({"writes": [{"action": "block", "id": "500", "username": "shared_acct", "source": "clankwall", "status": "ok"}]}))
 run("commit", str(res_prov), "--run-id", "20261210")
 rec500 = json.loads((d_prov / "blocked_by_bot.json").read_text())["by_id"]["500"]
 check("commit retains full planned sources even if a source was disabled pre-commit",
-      set(rec500["sources"]) == {"levelsio", "b4ai"}, rec500)
-# Even if levelsio later drops 500, 500 stays blocked because b4ai is disabled
-c_prov = sync.compute({"levelsio": ["other_acct"]}, {}, json.loads((d_prov / "blocked_by_bot.json").read_text()),
-                      {"levelsio": cache([("other_acct", "501"), ("shared_acct", "500")])}, {"members": []}, CLOCK[0], site={}, reasons={})
+      set(rec500["sources"]) == {"clankwall", "b4ai"}, rec500)
+# Even if clankwall later drops 500, 500 stays blocked because b4ai is disabled
+c_prov = sync.compute({"clankwall": ["other_acct"]}, {}, json.loads((d_prov / "blocked_by_bot.json").read_text()),
+                      {"clankwall": cache([("other_acct", "501"), ("shared_acct", "500")])}, {"members": []}, CLOCK[0], site={}, reasons={})
 check("account with disabled contributing source stays blocked when enabled source drops it",
       "500" not in [u["id"] for u in c_prov["unblock"]], c_prov["unblock"])
 
@@ -312,7 +319,7 @@ check("parse_site_ids_ndjson rejects duplicate id mapping",
       sync.parse_site_ids_ndjson(b'{"id":"1","username":"a"}\n{"id":"1","username":"b"}\n') is None)
 
 with stub_offline_fetch(lambda req, timeout=0: Resp(b"\n".join(str(5000 + i).encode() for i in range(60)), status=206)):
-    check("HTTP 206 on removed-ids.txt is rejected", sync.removed_ids_set(sync.SOURCES["levelsio"]) is None)
+    check("HTTP 206 on removed-ids.txt is rejected", sync.removed_ids_set(sync.SOURCES["b4ai"]) is None)
 
 # Sustained shrink across 100 consecutive 15-minute identical-hash fetches spanning 25h MUST succeed (M2)
 m_sh = {}

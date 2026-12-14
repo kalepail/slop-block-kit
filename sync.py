@@ -6,7 +6,7 @@ block and unblock, enforces the safety rules and keeps the books. Standard libra
 
 Data dir: /workspace/slop-block (env SLOP_BLOCK_DIR overrides). Config: <data dir>/config.json
   {"x_user_id": "123", "timezone": "America/New_York", "schedule_mode": "daily",
-   "sources": {"clankwall": true, "levelsio": true, "b4ai": true},
+   "sources": {"clankwall": true, "b4ai": true},
    "watch_lists": [{"id": "123456789", "label": "Some list"}]}      (watch_lists optional, watch only)
 
 Commands
@@ -27,9 +27,9 @@ One round per run. RUN is the local date, e.g. 20261206. results.json for commit
    "stopped_reason": "429 on 3rd write", "first_write_at": "<ISO time just before the first write>",
    "watch": {"lists": {"<list id>": {"members": 2398} | {"status": "private"|"error: ..."}}}}
 
-Sources (blocked = union of the enabled ones): clankwall (Clankwall AI list), levelsio (blockedforaireply.levels.io),
-b4ai (blockedforaireply.com, same site on a second host; its download is shared with levelsio's when the ETag matches).
-Ids are the primary key: each source's own id export (Clankwall accounts.ndjson, levelsio/b4ai ids.txt) wins over
+Sources (blocked = union of the enabled ones): clankwall (Clankwall AI list), b4ai (Blocked for AI Reply at
+blockedforaireply.com; legacy alias 'levelsio' maps to 'b4ai').
+Ids are the primary key: each source's own id export (Clankwall accounts.ndjson, b4ai ids.txt) wins over
 usernames; if an export is unreadable the last good copy is kept.
 
 Schedule: "daily" (default): one run a day IS the day (commit prints finalize_now (daily_run)); the cap ramps run to run.
@@ -65,10 +65,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-VERSION = "v1.0.1"
+VERSION = "v1.0.2"
 DIR = Path(os.environ.get("SLOP_BLOCK_DIR") or "/workspace/slop-block")
 CONFIG_FILE = "config.json"
-ALL_SOURCES = ("clankwall", "levelsio", "b4ai")
+ALL_SOURCES = ("clankwall", "b4ai")
+SOURCE_ALIASES = {"levelsio": "b4ai"}
+LEGACY_SOURCE_LISTS = {"levelsio_blocked_for_ai_reply": "b4ai", "levelsio": "b4ai"}
 TZ = ZoneInfo("UTC")      # set from config.json by configure()
 ME_ID = ""                # the user's X id, from config.json
 CONFIG = {}
@@ -82,34 +84,35 @@ SOURCES = {
         # Clankwall's JSON export: same AI-flagged accounts as usernames.txt, with their X ids (no ids.txt there).
         "ids_ndjson_url": "https://clankwall.vogel.dev/api/accounts.ndjson?flag=ai",
     },
-    "levelsio": {
-        "url": "https://blockedforaireply.levels.io/api/usernames.txt",
-        "file": "levelsio_usernames.txt",
-        "cache": "levelsio_id_cache.json",
-        "source_list": "levelsio_blocked_for_ai_reply",
-        "label": "levelsio's list",
-        "ids_url": "https://blockedforaireply.levels.io/api/ids.txt",            # line-aligned with usernames.txt
-        "removed_url": "https://blockedforaireply.levels.io/api/removed-ids.txt",  # ids removed (appeals etc.)
-        "removed_json_url": "https://blockedforaireply.levels.io/api/removed.json",  # same, with reason appeal|request
-    },
-    # blockedforaireply.com (@blocked4aireply): same site as levelsio's, same /api/ layout. Measured 2026-12-07:
-    # byte-identical to levelsio's exports (same etag), so today it adds 0 new accounts. Kept as its own full
-    # source so a future divergence (a superset, or one host going stale) is picked up automatically.
+    # Blocked for AI Reply (blockedforaireply.com, canonical host; legacy 'levelsio' alias maps here).
     "b4ai": {
         "url": "https://blockedforaireply.com/api/usernames.txt",
         "file": "b4ai_usernames.txt",
         "cache": "b4ai_id_cache.json",
         "source_list": "blockedforaireply_com",
-        "label": "blockedforaireply.com",
-        "ids_url": "https://blockedforaireply.com/api/ids.txt",
-        "removed_url": "https://blockedforaireply.com/api/removed-ids.txt",
-        "removed_json_url": "https://blockedforaireply.com/api/removed.json",
+        "label": "Blocked for AI Reply",
+        "ids_url": "https://blockedforaireply.com/api/ids.txt",            # line-aligned with usernames.txt
+        "removed_url": "https://blockedforaireply.com/api/removed-ids.txt",  # ids removed (appeals etc.)
+        "removed_json_url": "https://blockedforaireply.com/api/removed.json",  # same, with reason appeal|request
     },
 }
 ORDER = ALL_SOURCES      # the enabled sources, set from config.json by configure()
-# levelsio and blockedforaireply.com are the same site on two hosts (identical exports, identical ETags).
-# They stay two logical sources; only the download is shared when the second host answers 304 to the first's ETag.
-MIRROR = {"b4ai": "levelsio"}
+MIRROR = {}
+
+
+def _canon_source(s) -> str:
+    k = str(s or "").strip().lower()
+    k = SOURCE_ALIASES.get(k, k)
+    return k if k in ALL_SOURCES else ""
+
+
+def _canon_sources(vals) -> list:
+    out = []
+    for v in vals or ():
+        c = _canon_source(v)
+        if c and c not in out:
+            out.append(c)
+    return out
 SITE_IDS_FILE = "site_ids.json"          # ids published by the sources themselves (primary key for listed accounts)
 REMOVED_REASONS_FILE = "removed_reasons.json"   # id -> appeal|request, from removed.json (display only)
 RECHECK_EVERY = timedelta(hours=3)
@@ -502,7 +505,7 @@ def fetch_removed_reasons(mirror_cache=None):
     """removed.json (levelsio/b4ai): id -> reason (appeal|request). Display only: never changes a decision.
     Keeps the last good copy on failure."""
     prev = load_removed_reasons()
-    for key in [k for k in ("levelsio", "b4ai") if k in ORDER]:
+    for key in [k for k in ("b4ai",) if k in ORDER]:
         url = SOURCES[key].get("removed_json_url")
         if not url:
             continue
@@ -847,9 +850,11 @@ def compute(lists, state, bb, caches, mb, now, site=None, reasons=None, all_fres
                 continue      # personal blocks and own account are NEVER unblocked
             rec = (bb.get("by_id") or {}).get(uid) or {}
             uname = rec.get("username") or ""
-            rec_src = [s for s in (rec.get("sources") or []) if s in ALL_SOURCES]
+            rec_src = _canon_sources(rec.get("sources"))
             if not rec_src and rec.get("source_list"):
-                mapped = next((k for k, v in SOURCES.items() if v.get("source_list") == rec.get("source_list")), None)
+                sl = str(rec.get("source_list"))
+                mapped = LEGACY_SOURCE_LISTS.get(sl) or next(
+                    (k for k, v in SOURCES.items() if v.get("source_list") == sl), None)
                 if mapped:
                     rec_src = [mapped]
             if rec_src and any(s not in ORDER for s in rec_src):
@@ -1273,7 +1278,7 @@ def cmd_plan(run_id=None):
         rec = (bb.get("by_id") or {}).get(uid)
         if rec is None:
             continue
-        existing_srcs = [s for s in (rec.get("sources") or []) if s in ALL_SOURCES]
+        existing_srcs = _canon_sources(rec.get("sources"))
         if not existing_srcs or rec.get("sources_unknown"):
             if all_enabled and all_fresh:
                 rec["sources"] = sorted(set(existing_srcs) | srcs)
@@ -1642,18 +1647,20 @@ def cmd_commit(path, run_id=None):
             if uid not in planned_block and uid not in bb["by_id"]:
                 rows[-1]["ignored"] = "unplanned"
                 continue
-            prev_srcs = set((bb["by_id"].get(uid) or {}).get("sources") or [])
-            w_srcs = [s for s in (w.get("sources") or []) if s in ALL_SOURCES]
-            pp_srcs = [s for s in (planned_block_sources.get(uid) or []) if s in ALL_SOURCES]
-            if src in ALL_SOURCES:
-                w_srcs.append(src)
+            prev_srcs = set(_canon_sources((bb["by_id"].get(uid) or {}).get("sources")))
+            w_srcs = _canon_sources(w.get("sources"))
+            pp_srcs = _canon_sources(planned_block_sources.get(uid))
+            c_src = _canon_source(src)
+            if c_src:
+                w_srcs.append(c_src)
             all_srcs = sorted(prev_srcs | set(w_srcs) | set(pp_srcs))
             if uid not in bb["by_id"]:
                 bb["ids"].append(uid)
+            rec_src_key = c_src or src
             bb["by_id"][uid] = {"username": uname, "blocked_at": now,
-                                "source_list": SOURCES.get(src, {}).get("source_list", src),
+                                "source_list": SOURCES.get(rec_src_key, {}).get("source_list", rec_src_key),
                                 "sources": all_srcs, "run": run}
-            blocked.append((uname, src))
+            blocked.append((uname, rec_src_key))
         elif ok and act == "unblock":
             if uid == ME_ID or uid in my_ids:
                 rows[-1]["ignored"] = "personal_or_self"
@@ -1894,8 +1901,8 @@ FIRST_SYNC_MSG = ("Your block lists are fully synced: every active account on th
                   "is now blocked, apart from suspended or missing accounts I'll keep rechecking.")
 
 
-SHORT = {"clankwall": "Clankwall", "levelsio": "levelsio", "b4ai": "blockedforaireply.com"}
-POSS = {"clankwall": "Clankwall", "levelsio": "levelsio's list", "b4ai": "blockedforaireply.com"}
+SHORT = {"clankwall": "Clankwall", "b4ai": "Blocked for AI Reply"}
+POSS = {"clankwall": "Clankwall", "b4ai": "Blocked for AI Reply"}
 
 
 def _still_line(pend):
@@ -2159,7 +2166,15 @@ def read_config() -> dict:
     if str(raw.get("schedule_mode") or "").lower() in SCHEDULE_MODES:
         cfg["schedule_mode"] = str(raw["schedule_mode"]).lower()
     srcs = raw.get("sources") if isinstance(raw.get("sources"), dict) else {}
-    cfg["sources"] = {k: bool(srcs.get(k, True)) for k in ALL_SOURCES}
+    if "b4ai" in srcs and "levelsio" in srcs:
+        b4ai_on = bool(srcs["b4ai"]) or bool(srcs["levelsio"])
+    elif "b4ai" in srcs:
+        b4ai_on = bool(srcs["b4ai"])
+    elif "levelsio" in srcs:
+        b4ai_on = bool(srcs["levelsio"])
+    else:
+        b4ai_on = True
+    cfg["sources"] = {"clankwall": bool(srcs.get("clankwall", True)), "b4ai": b4ai_on}
     wl = []
     for w in raw.get("watch_lists") or []:
         wid, label = (w.get("id"), w.get("label")) if isinstance(w, dict) else (w, "")
@@ -2330,10 +2345,18 @@ def _apply_flags(fl, force=False) -> bool:
             sys.exit("--mode must be daily or allday")
         cfg["schedule_mode"], touched = fl["mode"].lower(), True
     if "sources" in fl:
-        want = [s.strip().lower() for s in fl["sources"].split(",") if s.strip()]
-        if want == ["all"]:
+        raw_want = [s.strip().lower() for s in fl["sources"].split(",") if s.strip()]
+        if raw_want == ["all"]:
             want = list(ALL_SOURCES)
-        if not want or any(s not in ALL_SOURCES for s in want):
+        else:
+            want = []
+            for s in raw_want:
+                c = _canon_source(s)
+                if not c:
+                    sys.exit(f"--sources takes a comma list from: {', '.join(ALL_SOURCES)} (or all)")
+                if c not in want:
+                    want.append(c)
+        if not want:
             sys.exit(f"--sources takes a comma list from: {', '.join(ALL_SOURCES)} (or all)")
         cfg["sources"], touched = {k: k in want for k in ALL_SOURCES}, True
     if fl.get("clear_watch"):

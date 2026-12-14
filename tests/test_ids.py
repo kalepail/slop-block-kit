@@ -33,10 +33,9 @@ mb = {"members": [{"id": "999", "username": "users_own"}]}
 
 # ---------- 1. remap: seemamalang-style ----------
 # cache says seemamalang -> OLD; Clankwall now publishes seemamalang -> NEW. OLD is bot-blocked, NEW is not.
-lists = {"clankwall": ["seemamalang", "ck2"], "levelsio": ["lv1"], "b4ai": ["lv1"]}
-caches = {"clankwall": cache([("seemamalang", "OLD"), ("ck2", "102")]), "levelsio": cache([("lv1", "201")]),
-          "b4ai": cache([("lv1", "201")])}
-st = site({"clankwall": {"seemamalang": "NEW", "ck2": "102"}, "levelsio": {"lv1": "201"}, "b4ai": {"lv1": "201"}})
+lists = {"clankwall": ["seemamalang", "ck2"], "b4ai": ["lv1"]}
+caches = {"clankwall": cache([("seemamalang", "OLD"), ("ck2", "102")]), "b4ai": cache([("lv1", "201")])}
+st = site({"clankwall": {"seemamalang": "NEW", "ck2": "102"}, "b4ai": {"lv1": "201"}})
 c = sync.compute(lists, {}, bb_with(["OLD", "102", "201"], {"OLD": "seemamalang"}), caches, mb, NOW, site=st, reasons={})
 pend = [(x["id"], x.get("remap_from")) for x in c["pending"]["clankwall"]]
 check("remap: new published id queued for blocking", pend == [("NEW", ["OLD"])], pend)
@@ -45,9 +44,8 @@ check("remap: old id on no source -> normal unblock", ub == [("OLD", ["NEW"])], 
 check("remap reported", c["remaps"] and c["remaps"][0]["new_id"] == "NEW" and c["remaps"][0]["old_ids"] == ["OLD"], c["remaps"])
 
 # old id still listed by another source (under another name) -> stays blocked
-st2 = site({"clankwall": {"seemamalang": "NEW", "ck2": "102"}, "levelsio": {"lv1": "201", "oldname": "OLD"},
-            "b4ai": {"lv1": "201"}})
-lists2 = {**lists, "levelsio": ["lv1", "oldname"], "b4ai": ["lv1", "oldname"]}
+st2 = site({"clankwall": {"seemamalang": "NEW", "ck2": "102"}, "b4ai": {"lv1": "201", "oldname": "OLD"}})
+lists2 = {**lists, "b4ai": ["lv1", "oldname"]}
 c = sync.compute(lists2, {}, bb_with(["OLD"], {"OLD": "seemamalang"}), caches, mb, NOW, site=st2, reasons={})
 check("remap: old id still listed elsewhere -> not unblocked", c["unblock"] == [], c["unblock"])
 
@@ -68,10 +66,10 @@ c = sync.compute(lists, state_held, bb_with([]), caches, mb, NOW, site=st, reaso
 check("held suspended id not queued for block", all(x["id"] != "NEW" for k in sync.ORDER for x in c["pending"][k]))
 
 # ---------- 2. Clankwall ids from ndjson fill names X lookups couldn't resolve ----------
-lists = {"clankwall": ["susp1", "nf1", "ck2"], "levelsio": ["lv1"], "b4ai": ["lv1"]}
+lists = {"clankwall": ["susp1", "nf1", "ck2"], "b4ai": ["lv1"]}
 caches = {"clankwall": {"by_username": {"ck2": "102"}, "unresolved": ["susp1", "nf1"],
                         "unresolved_notes": {"susp1": "suspended", "nf1": "not_found"}},
-          "levelsio": cache([("lv1", "201")]), "b4ai": cache([("lv1", "201")])}
+          "b4ai": cache([("lv1", "201")])}
 c = sync.compute(lists, {}, bb_with([]), caches, mb, NOW, site={}, reasons={})
 check("without site ids: unresolved clankwall names not pending",
       not ({"701", "702"} & {x["id"] for x in c["pending"]["clankwall"]}) and set(c["resolve"]) >= {"susp1", "nf1"},
@@ -84,13 +82,13 @@ check("with site ids: no username lookups needed for them", c["resolve_new"] == 
 
 # ---------- 3. removed reasons are display only ----------
 reasons = {"OLD": "appeal"}
-c1 = sync.compute(lists={"clankwall": ["seemamalang", "ck2"], "levelsio": ["lv1"], "b4ai": ["lv1"]}, state={},
+c1 = sync.compute(lists={"clankwall": ["seemamalang", "ck2"], "b4ai": ["lv1"]}, state={},
                   bb=bb_with(["OLD"], {"OLD": "seemamalang"}), caches={"clankwall": cache([("seemamalang", "OLD"), ("ck2", "102")]),
-                  "levelsio": cache([("lv1", "201")]), "b4ai": cache([("lv1", "201")])}, mb=mb, now=NOW, site=st2, reasons={})
+                  "b4ai": cache([("lv1", "201")])}, mb=mb, now=NOW, site=st2, reasons={})
 # (old id listed elsewhere -> kept) ; now old id on no source with reason appeal
 stm = site({"clankwall": {"seemamalang": "NEW", "ck2": "102"}})
-ca = {"clankwall": cache([("seemamalang", "OLD"), ("ck2", "102")]), "levelsio": cache([("lv1", "201")]), "b4ai": cache([("lv1", "201")])}
-li = {"clankwall": ["seemamalang", "ck2"], "levelsio": ["lv1"], "b4ai": ["lv1"]}
+ca = {"clankwall": cache([("seemamalang", "OLD"), ("ck2", "102")]), "b4ai": cache([("lv1", "201")])}
+li = {"clankwall": ["seemamalang", "ck2"], "b4ai": ["lv1"]}
 a = sync.compute(li, {}, bb_with(["OLD"], {"OLD": "seemamalang"}), ca, mb, NOW, site=stm, reasons={})
 b = sync.compute(li, {}, bb_with(["OLD"], {"OLD": "seemamalang"}), ca, mb, NOW, site=stm, reasons=reasons)
 check("removed reason attached to unblock (display)", b["unblock"][0].get("removed_reason") == "appeal", b["unblock"])
@@ -140,48 +138,42 @@ NET[CWJ] = Resp(b'{"id":"701","username":"susp1"}\n', ctype="application/x-ndjso
 m, info = sync.fetch_site_ids("clankwall", ["susp1", "nf1", "ck2"], None, {})
 check("clankwall ndjson truncated (low coverage): last good kept", len(m) == 3 and not info["fresh"], info)
 
-# mirror: b4ai usernames list asks with levelsio's current ETag
-LVU = sync.SOURCES["levelsio"]["url"]; B4U = sync.SOURCES["b4ai"]["url"]
+# b4ai ETag caching (304 not modified reuses local copy; 200 updates; 500 keeps last good)
+B4U = sync.SOURCES["b4ai"]["url"]
 body = b"lv1\nlv2\nlv3\n"
-NET[LVU] = {"body": body, "etag": '"L1"'}
-NET[B4U] = {"body": body, "etag": '"L1"'}
+NET[B4U] = {"body": body, "etag": '"B1"'}
 meta = {}
-names_lv, info_lv = sync.fetch_source("levelsio", meta)
 CALLS.clear()
-names_b4, info_b4 = sync.fetch_source("b4ai", meta, mirror={"key": "levelsio", "etag": info_lv.get("etag"),
-                                                             "body": info_lv.get("body")})
-check("mirror: b4ai sent If-None-Match = levelsio's ETag", CALLS == [(B4U, '"L1"')], CALLS)
-check("mirror: 304 -> b4ai uses levelsio body, fresh, shared_from", names_b4 == ["lv1", "lv2", "lv3"] and info_b4["fresh"]
-      and info_b4.get("shared_from") == "levelsio", info_b4)
-check("mirror: b4ai local copy written", (TMP / "b4ai_usernames.txt").read_text().split() == ["lv1", "lv2", "lv3"])
-# divergence: b4ai has a different ETag -> 200 with its own body
+names_b4, info_b4 = sync.fetch_source("b4ai", meta)
+check("b4ai initial fetch saves local copy", names_b4 == ["lv1", "lv2", "lv3"] and info_b4["fresh"]
+      and (TMP / "b4ai_usernames.txt").read_text().split() == ["lv1", "lv2", "lv3"], info_b4)
+CALLS.clear()
+names_b4_304, info_b4_304 = sync.fetch_source("b4ai", meta)
+check("b4ai 304 reuses local copy with stored ETag", CALLS == [(B4U, '"B1"')] and names_b4_304 == ["lv1", "lv2", "lv3"]
+      and info_b4_304["fresh"] and info_b4_304["reason"] == "not_modified", (CALLS, info_b4_304))
 NET[B4U] = {"body": b"lv1\nlv2\nb4x\n", "etag": '"B9"'}
-names_b4, info_b4 = sync.fetch_source("b4ai", meta, mirror={"key": "levelsio", "etag": '"L1"', "body": body})
-check("mirror: diverged b4ai returns its own list", names_b4 == ["lv1", "lv2", "b4x"] and not info_b4.get("shared_from"), info_b4)
-# b4ai error while mirroring -> last good kept
+names_b4, info_b4 = sync.fetch_source("b4ai", meta)
+check("b4ai updated ETag returns new list", names_b4 == ["lv1", "lv2", "b4x"] and info_b4["fresh"], info_b4)
 NET[B4U] = urllib.error.HTTPError(B4U, 500, "x", {}, None)
-names_b4, info_b4 = sync.fetch_source("b4ai", meta, mirror={"key": "levelsio", "etag": '"L1"', "body": body})
-check("mirror: b4ai 500 keeps last good copy", names_b4 == ["lv1", "lv2", "b4x"] and not info_b4["fresh"], info_b4)
+names_b4, info_b4 = sync.fetch_source("b4ai", meta)
+check("b4ai 500 keeps last good copy", names_b4 == ["lv1", "lv2", "b4x"] and not info_b4["fresh"], info_b4)
 
-# ids.txt mirror through seed capture
-LVI = sync.SOURCES["levelsio"]["ids_url"]; B4I = sync.SOURCES["b4ai"]["ids_url"]
-NET[LVI] = {"body": b"201\n202\n203\n", "etag": '"I1"'}
+# ids.txt download reuse through seed capture (single download per run)
+B4I = sync.SOURCES["b4ai"]["ids_url"]
 NET[B4I] = {"body": b"201\n202\n203\n", "etag": '"I1"'}
 cap = {}
-caches2 = {"levelsio": cache([]), "b4ai": cache([])}
-sync.seed_ids_from_site("levelsio", ["lv1", "lv2", "lv3"], caches2, capture=cap)
+caches2 = {"b4ai": cache([])}
 CALLS.clear()
 sync.seed_ids_from_site("b4ai", ["lv1", "lv2", "lv3"], caches2, capture=cap)
-check("ids.txt mirror: b4ai seed got 304 and reused levelsio ids", CALLS == [(B4I, '"I1"')]
+check("ids.txt seed downloads once and populates b4ai cache", CALLS == [(B4I, None)]
       and sync.cache_map(caches2["b4ai"]) == {"lv1": "201", "lv2": "202", "lv3": "203"}, (CALLS, caches2["b4ai"]))
 CALLS.clear()
-m, info = sync.fetch_site_ids("levelsio", ["lv1", "lv2", "lv3"], ["lv1", "lv2", "lv3"], {}, mirror_cache=cap)
 m2, info2 = sync.fetch_site_ids("b4ai", ["lv1", "lv2", "lv3"], ["lv1", "lv2", "lv3"], {}, mirror_cache=cap)
-check("ids.txt: site ids reuse the seed download (no new requests)", CALLS == [], CALLS)
-check("ids.txt: both logical sources have site ids", m == {"lv1": "201", "lv2": "202", "lv3": "203"} and m2 == m, (m, m2))
+check("ids.txt: site ids reuse the seed download (no second request)", CALLS == [], CALLS)
+check("ids.txt: b4ai site ids match", m2 == {"lv1": "201", "lv2": "202", "lv3": "203"}, m2)
 
 # removed.json reasons
-RJ = sync.SOURCES["levelsio"]["removed_json_url"]
+RJ = sync.SOURCES["b4ai"]["removed_json_url"]
 rj = {"updated_at": "x", "total": 60, "accounts": [{"id": str(1000 + i), "username": f"u{i}", "reason": "appeal" if i < 10 else "request"}
                                                    for i in range(60)]}
 NET[RJ] = Resp(json.dumps(rj).encode(), ctype="application/json")

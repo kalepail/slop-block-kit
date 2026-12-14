@@ -1,4 +1,4 @@
-"""Synthetic data dir for the offline tests: three sources, a mostly finished backlog, a few unresolved/held names.
+"""Synthetic data dir for the offline tests: two sources, a mostly finished backlog, a few unresolved/held names.
 No network, no real accounts. build() must run BEFORE sync is imported (sync reads config.json at import)."""
 import json
 from datetime import datetime, timedelta
@@ -21,13 +21,12 @@ def build(d: Path, n_ck=150, n_lv=500, tz="America/New_York"):
     lv = [(f"lv_user{i}", str(2000 + i)) for i in range(n_lv)] + [("lv_mine", MINE)]
     unres = ["ck_gone", "ck_susp"]
     files = {"clankwall": ([n for n, _ in ck] + unres, _cache(ck, unres, {"ck_gone": "not_found", "ck_susp": "suspended"})),
-             "levelsio": ([n for n, _ in lv], _cache(lv)),
              "b4ai": ([n for n, _ in lv], _cache(lv))}
     for key, (names, cache) in files.items():
         (d / f"{key}_usernames.txt").write_text("\n".join(names) + "\n")
         (d / f"{key}_id_cache.json").write_text(json.dumps(cache))
     bb = {"ids": [], "by_id": {}}
-    for key, pairs in (("clankwall", ck), ("levelsio", lv)):
+    for key, pairs in (("clankwall", ck), ("b4ai", lv)):
         for n, i in pairs:
             if i != MINE and i not in bb["by_id"]:
                 bb["ids"].append(i)
@@ -36,7 +35,7 @@ def build(d: Path, n_ck=150, n_lv=500, tz="America/New_York"):
     (d / "my_blocks.json").write_text(json.dumps({"members": [{"id": MINE, "username": "lv_mine"}]}))
     (d / "config.json").write_text(json.dumps({
         "x_user_id": ME, "timezone": tz, "schedule_mode": "daily",
-        "sources": {"clankwall": True, "levelsio": True, "b4ai": True},
+        "sources": {"clankwall": True, "b4ai": True},
         "watch_lists": [{"id": "900", "label": "Watched list"}]}))
     (d / "state.json").write_text(json.dumps({
         "cap": 45, "cap_policy": CAP_POLICY, "sync": {"runs": {}},

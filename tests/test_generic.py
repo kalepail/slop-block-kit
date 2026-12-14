@@ -65,8 +65,8 @@ def bb_with(recs):
 check("fixture cap policy matches sync.CAP_POLICY", fixture.CAP_POLICY == sync.CAP_POLICY)
 
 # ---------- 1. config.json ----------
-check("fixture config loaded: user id, tz, three sources", sync.ME_ID == "42" and sync.TZ.key == "America/New_York"
-      and sync.ORDER == ("clankwall", "levelsio", "b4ai"))
+check("fixture config loaded: user id, tz, two sources", sync.ME_ID == "42" and sync.TZ.key == "America/New_York"
+      and sync.ORDER == ("clankwall", "b4ai"))
 empty = _mkd("slop-empty-")
 use(empty)
 check("no config.json: defaults (all sources, daily, no user id)", sync.ORDER == sync.ALL_SOURCES and sync.ME_ID == ""
@@ -84,14 +84,24 @@ check("bad timezone falls back to a valid zone", isinstance(sync.TZ, ZoneInfo))
 use(empty)
 code, _ = run_exit("plan")
 check("corrupt config.json: plan refuses", code == 2 and "unreadable" in (sync.config_problem()))
-(empty / "config.json").write_text(json.dumps({"x_user_id": "42", "sources": {"clankwall": False, "levelsio": False, "b4ai": False}}))
+(empty / "config.json").write_text(json.dumps({"x_user_id": "42", "sources": {"clankwall": False, "b4ai": False}}))
 use(empty)
 check("no sources enabled: plan refuses", run_exit("plan")[0] == 2 and "no sources" in sync.config_problem())
 d = sync.compute({}, {}, bb_with({"9": {"username": "x"}}), {}, {"members": []}, NOW)
 check("no sources: never any unblock", d["unblock"] == [] and d["have_all"] is False)
+# legacy levelsio config and CLI alias compatibility
+(empty / "config.json").write_text(json.dumps({"x_user_id": "42", "sources": {"clankwall": True, "levelsio": True, "b4ai": False}}))
+use(empty)
+check("legacy levelsio=true,b4ai=false keeps b4ai enabled", sync.ORDER == ("clankwall", "b4ai"), sync.ORDER)
+(empty / "config.json").write_text(json.dumps({"x_user_id": "42", "sources": {"clankwall": True, "levelsio": False, "b4ai": False}}))
+use(empty)
+check("legacy levelsio=false,b4ai=false disables b4ai", sync.ORDER == ("clankwall",), sync.ORDER)
+run("config", "--sources", "clankwall,levelsio")
+use(empty)
+check("CLI --sources clankwall,levelsio aliases cleanly to clankwall+b4ai", sync.ORDER == ("clankwall", "b4ai"), sync.ORDER)
 
 # ---------- 2. toggleable sources ----------
-use(TMP, sources={"clankwall": True, "levelsio": False, "b4ai": False})
+use(TMP, sources={"clankwall": True, "b4ai": False})
 check("only clankwall enabled", sync.ORDER == ("clankwall",))
 st, bb, caches, mb = sync.load_all()
 check("load_all loads only enabled sources", list(caches) == ["clankwall"])
@@ -116,39 +126,39 @@ check("plan blocks only from enabled sources", {b["id"] for b in p["block"]} == 
 st, bb, caches, mb = sync.load_all()
 lists = {"clankwall": sync.read_names("clankwall")}
 bb_x = bb_with({"2000": {"username": "lv_user0", "sources": ["levelsio"]},
+                "2001": {"username": "lv_user1", "source_list": "levelsio_blocked_for_ai_reply"},
                 "1000": {"username": "ck_user0", "sources": ["clankwall"]},
                 "88": {"username": "legacy_no_sources"},
                 "89": {"username": "multi", "sources": ["levelsio", "clankwall"]}})
 c = sync.compute(lists, st, bb_x, caches, mb, NOW)
 ub = {u["id"] for u in c["unblock"]}
-check("blocked via a now-disabled source: stays blocked", "2000" not in ub, ub)
+check("blocked via legacy levelsio (now-disabled b4ai): stays blocked", "2000" not in ub and "2001" not in ub, ub)
 check("blocked via an enabled source and still listed: stays", "1000" not in ub)
 check("legacy record without sources stays blocked when any source is disabled", "88" not in ub, ub)
 check("multi-source record with a disabled source stays blocked", "89" not in ub, ub)
 c = sync.compute({"clankwall": None}, st, bb_x, caches, mb, NOW)
 check("enabled source without a good copy: no unblocks", c["unblock"] == [] and c["have_all"] is False)
-use(TMP, sources={"clankwall": False, "levelsio": True, "b4ai": True})
-check("levelsio + b4ai only", sync.ORDER == ("levelsio", "b4ai"))
-t = sync._still_line({"levelsio": 3, "b4ai": 1})
-check("still-to-block line for two sources", t == "Still to block: 3 from levelsio's list and 1 from blockedforaireply.com.", t)
-use(TMP, sources={"clankwall": False, "levelsio": False, "b4ai": True})
-check("still-to-block line for one source", sync._still_line({"b4ai": 2}) == "Still to block: 2 from blockedforaireply.com.")
-use(TMP, sources={"clankwall": True, "levelsio": True, "b4ai": True})
+use(TMP, sources={"clankwall": True, "b4ai": True})
+check("clankwall + b4ai", sync.ORDER == ("clankwall", "b4ai"))
+t = sync._still_line({"clankwall": 3, "b4ai": 1})
+check("still-to-block line for two sources", t == "Still to block: 3 from Clankwall and 1 from Blocked for AI Reply.", t)
+use(TMP, sources={"clankwall": False, "b4ai": True})
+check("still-to-block line for one source", sync._still_line({"b4ai": 2}) == "Still to block: 2 from Blocked for AI Reply.")
+use(TMP, sources={"clankwall": True, "b4ai": True})
 
 # ---------- 3. the user's own accounts are never touched ----------
-lists3 = {"clankwall": ["me_acct", "ck1"], "levelsio": ["lv1", "lv_mine"], "b4ai": ["lv1"]}
-caches3 = {"clankwall": cache([("me_acct", "42"), ("ck1", "101")]), "levelsio": cache([("lv1", "201"), ("lv_mine", "7777")]),
-           "b4ai": cache([("lv1", "201")])}
+lists3 = {"clankwall": ["me_acct", "ck1"], "b4ai": ["lv1", "lv_mine"]}
+caches3 = {"clankwall": cache([("me_acct", "42"), ("ck1", "101")]), "b4ai": cache([("lv1", "201"), ("lv_mine", "7777")])}
 mb3 = {"members": [{"id": "7777", "username": "lv_mine"}]}
 c = sync.compute(lists3, {}, bb_with({}), caches3, mb3, NOW)
 queued = {x["id"] for k in sync.ORDER for x in c["pending"][k]}
 check("own X id and seeded existing blocks are never queued for blocking", queued == {"101", "201"}, queued)
-c = sync.compute({"clankwall": ["ck1"], "levelsio": ["lv1"], "b4ai": ["lv1"]}, {}, bb_with({"42": {"username": "me"}, "7777": {"username": "lv_mine"}}),
+c = sync.compute({"clankwall": ["ck1"], "b4ai": ["lv1"]}, {}, bb_with({"42": {"username": "me"}, "7777": {"username": "lv_mine"}}),
                  caches3, mb3, NOW)
 check("own id and personal block are never unblocked even if present in blocked_by_bot",
       all(u["id"] not in ("42", "7777") for u in c["unblock"]), c["unblock"])
 # no seeded blocks (my_blocks empty): only blocked_by_bot is eligible for unblock
-c = sync.compute({"clankwall": ["ck1"], "levelsio": ["lv1"], "b4ai": ["lv1"]}, {}, bb_with({"555": {"username": "was_listed"}}),
+c = sync.compute({"clankwall": ["ck1"], "b4ai": ["lv1"]}, {}, bb_with({"555": {"username": "was_listed"}}),
                  caches3, {"members": []}, NOW)
 check("empty my_blocks: unblock candidates are exactly blocked_by_bot ids", [u["id"] for u in c["unblock"]] == ["555"], c["unblock"])
 
@@ -184,7 +194,7 @@ check("re-running init never overwrites blocked_by_bot, state or my_blocks",
       and len(json.loads((fresh / "my_blocks.json").read_text())["members"]) == n)
 check("init --my-blocks with a missing file exits", run_exit("init", "--my-blocks", str(fresh / "nope"))[0] not in (0, None))
 run("init", "--sources", "levelsio,b4ai", "--mode", "allday", "--watch-list", "123:Some list")
-check("init flags update config", sync.ORDER == ("levelsio", "b4ai") and sync.mode_of() == "allday"
+check("init flags update config (deduping legacy levelsio alias)", sync.ORDER == ("b4ai",) and sync.mode_of() == "allday"
       and sync.CONFIG["watch_lists"] == [{"id": "123", "label": "Some list"}], sync.CONFIG)
 check("bad flag values exit", run_exit("config", "--mode", "weekly")[0] not in (0, None)
       and run_exit("config", "--x-user-id", "abc")[0] not in (0, None) and run_exit("config", "--sources", "nope")[0] not in (0, None))
@@ -249,7 +259,8 @@ bad = re.compile("|".join(["tyl" + "er", "2296" + "06592", "kale" + "pail", "slo
                            "dillon", "Ecosystem"]), re.I)
 hits = []
 for f in HERE.parent.rglob("*"):
-    if f.is_file() and ".build" not in f.parts and "__pycache__" not in f.parts and f.name != "test_generic.py" and f.suffix in (".py", ".md", ".sh", ".json", ""):
+    if (f.is_file() and not ({".git", ".build", "__pycache__", "release-out"} & set(f.parts))
+            and f.name != "test_generic.py" and f.suffix in (".py", ".md", ".sh", ".json", "")):
         for i, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
             if bad.search(line):
                 hits.append(f"{f.relative_to(HERE.parent)}:{i}")
